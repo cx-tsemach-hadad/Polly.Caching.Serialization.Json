@@ -18,7 +18,8 @@ namespace Polly.Caching.Serialization.Json
         {
             JsonSerializerSettings settings = new JsonSerializerSettings
             {
-                TypeNameHandling = TypeNameHandling.All
+                TypeNameHandling = TypeNameHandling.All,
+                SerializationBinder = new AllowedTypesBinder(typeof(TResult))
             };
             return JsonConvert.DeserializeObject<TResult>(objectToDeserialize, settings);
         }
@@ -35,6 +36,30 @@ namespace Polly.Caching.Serialization.Json
                 TypeNameHandling = TypeNameHandling.All
             };
             return JsonConvert.SerializeObject(objectToSerialize, settings);
+        }
+
+        /// <summary>
+        /// Restricts the types that may be instantiated from the json to those assignable to the
+        /// expected type, or defined in the same assembly as the expected type.
+        /// </summary>
+        private sealed class AllowedTypesBinder : DefaultSerializationBinder
+        {
+            private readonly Type _expectedType;
+
+            public AllowedTypesBinder(Type expectedType)
+            {
+                _expectedType = expectedType;
+            }
+
+            public override Type BindToType(string assemblyName, string typeName)
+            {
+                Type type = base.BindToType(assemblyName, typeName);
+                if (type != null && !_expectedType.IsAssignableFrom(type) && type.Assembly != _expectedType.Assembly)
+                {
+                    throw new JsonSerializationException($"Type '{typeName}' is not allowed for deserialization.");
+                }
+                return type;
+            }
         }
     }
 }
