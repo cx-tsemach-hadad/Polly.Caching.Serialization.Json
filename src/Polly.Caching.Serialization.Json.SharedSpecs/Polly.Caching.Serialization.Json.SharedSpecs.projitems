@@ -10,5 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)JsonSerializerSpecs.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PolymorphicJsonSerializerSpecs.cs" />
   </ItemGroup>
 </Project>
