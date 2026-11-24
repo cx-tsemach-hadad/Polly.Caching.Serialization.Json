@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Reflection;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
+using Newtonsoft.Json.Linq;
 
 namespace Polly.Caching.Serialization.Json
 {
@@ -20,9 +20,9 @@ namespace Polly.Caching.Serialization.Json
         {
             JsonSerializerSettings settings = new JsonSerializerSettings
             {
-                TypeNameHandling = TypeNameHandling.All,
-                SerializationBinder = new AllowedTypesBinder(typeof(TResult))
+                TypeNameHandling = TypeNameHandling.None
             };
+            settings.Converters.Add(new KnownTypesConverter(typeof(TResult)));
             return JsonConvert.DeserializeObject<TResult>(objectToDeserialize, settings);
         }
 
@@ -41,26 +41,66 @@ namespace Polly.Caching.Serialization.Json
         }
 
         /// <summary>
-        /// Restricts the types that may be instantiated from the json to those assignable to the
-        /// expected type, or defined in the same assembly as the expected type.
+        /// Restores the concrete type recorded in the json by matching its name against the types of the
+        /// expected type's assembly that are assignable to it; no type is ever loaded by name from the json.
         /// </summary>
-        private sealed class AllowedTypesBinder : DefaultSerializationBinder
+        private sealed class KnownTypesConverter : JsonConverter
         {
             private readonly Type _expectedType;
 
-            public AllowedTypesBinder(Type expectedType)
+            public KnownTypesConverter(Type expectedType)
             {
                 _expectedType = expectedType;
             }
 
-            public override Type BindToType(string assemblyName, string typeName)
+            public override bool CanWrite
             {
-                Type type = base.BindToType(assemblyName, typeName);
-                if (type != null && !_expectedType.GetTypeInfo().IsAssignableFrom(type.GetTypeInfo()) && type.GetTypeInfo().Assembly != _expectedType.GetTypeInfo().Assembly)
+                get { return false; }
+            }
+
+            public override bool CanConvert(Type objectType)
+            {
+                return objectType == _expectedType;
+            }
+
+            public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
+            {
+                if (reader.TokenType == JsonToken.Null)
                 {
-                    throw new JsonSerializationException($"Type '{typeName}' is not allowed for deserialization.");
+                    return null;
                 }
-                return type;
+
+                JObject json = JObject.Load(reader);
+                JToken typeToken = json["$type"];
+                json.Remove("$type");
+
+                Type target = _expectedType;
+                if (typeToken != null)
+                {
+                    string recorded = ((string)typeToken ?? string.Empty).Split(',')[0].Trim();
+                    target = null;
+                    foreach (TypeInfo candidate in _expectedType.GetTypeInfo().Assembly.DefinedTypes)
+                    {
+                        if (candidate.FullName == recorded && _expectedType.GetTypeInfo().IsAssignableFrom(candidate))
+                        {
+                            target = candidate.AsType();
+                            break;
+                        }
+                    }
+
+                    if (target == null)
+                    {
+                        throw new JsonSerializationException("Type '" + recorded + "' is not allowed for deserialization.");
+                    }
+                }
+
+                JsonSerializer inner = JsonSerializer.Create(new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.None });
+                return json.ToObject(target, inner);
+            }
+
+            public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+            {
+                throw new NotSupportedException();
             }
         }
     }
