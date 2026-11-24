@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Reflection;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 
 namespace Polly.Caching.Serialization.Json
 {
@@ -54,7 +56,7 @@ namespace Polly.Caching.Serialization.Json
             public override Type BindToType(string assemblyName, string typeName)
             {
                 Type type = base.BindToType(assemblyName, typeName);
-                if (type != null && !_expectedType.IsAssignableFrom(type) && type.Assembly != _expectedType.Assembly)
+                if (type != null && !_expectedType.GetTypeInfo().IsAssignableFrom(type.GetTypeInfo()) && type.GetTypeInfo().Assembly != _expectedType.GetTypeInfo().Assembly)
                 {
                     throw new JsonSerializationException($"Type '{typeName}' is not allowed for deserialization.");
                 }
